@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Build & caches
+dist/
+build/
+.pytest_cache/
+.cache/
+
+# Environment & secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+
+# Local audio / runtime artifacts
+*.wav
+*.mp3
+*.webm
+*.ogg
+fastapi_module/custom_phrases.json
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

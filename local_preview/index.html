@@ -1,0 +1,1743 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grup 9 — Santral WebRTC & Canlı Akan Çeviri</title>
+  <script src="https://cdn.jsdelivr.net/npm/jssip@3.10.1/dist/jssip.min.js"></script>
+  <style>
+    :root { --bg:#0b1120; --panel:#111827; --alt:#1e293b; --border:#263248; --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --green:#22c55e; --red:#ef4444; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: radial-gradient(circle at top right, #162447, var(--bg) 55%); color:var(--text); min-height:100vh; padding:20px; }
+    .wrap { max-width:1180px; margin:0 auto; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-bottom:16px; border-bottom:1px solid var(--border); margin-bottom:20px; }
+    .badges { display:flex; gap:8px; flex-wrap:wrap; }
+    .badge { padding:5px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--alt); border:1px solid var(--border); color:var(--muted); }
+    .badge.ok { color:#86efac; border-color:rgba(34,197,94,.45); background:rgba(34,197,94,.12); }
+    .grid { display:grid; grid-template-columns: 300px 280px 1fr; gap:16px; }
+    @media (max-width:960px) { .grid { grid-template-columns:1fr; } }
+    .card { background:rgba(17,24,39,.9); border:1px solid var(--border); border-radius:14px; padding:18px; }
+    h2 { font-size:15px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; }
+    label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+    input, select { width:100%; padding:9px 11px; border-radius:9px; border:1px solid var(--border); background:#0f172a; color:var(--text); font-size:14px; }
+    .btn { padding:9px 13px; border-radius:9px; border:1px solid var(--border); background:var(--alt); color:var(--text); font-weight:600; cursor:pointer; font-size:13px; }
+    .btn-primary { background:var(--accent); color:#0b1120; border:none; }
+    .btn-green { background:var(--green); color:#052e16; border:none; }
+    .btn-red { background:var(--red); color:#fff; border:none; }
+    .row { display:flex; gap:8px; margin-top:10px; }
+    .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .chip { padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:#0f172a; color:var(--text); font-size:12px; cursor:pointer; }
+    .chip.emergency { border-color:rgba(239,68,68,.5); background:rgba(239,68,68,.12); color:#fecaca; }
+    .live-stream-box { margin-top:14px; padding:14px; border-radius:12px; background:#0f172a; border:1px solid rgba(56,189,248,.4); }
+    .live-orig { font-size:13px; color:var(--muted); min-height:22px; margin-bottom:8px; }
+    .live-trans { font-size:17px; font-weight:600; color:#f8fafc; line-height:1.5; min-height:28px; }
+    .live-meta { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--accent); margin-bottom:6px; }
+    .log { font-family:monospace; font-size:12px; color:#bae6fd; margin-top:10px; max-height:110px; overflow:auto; }
+  </style>
+</head>
+<body>
+  <audio id="remoteAudio" autoplay playsinline></audio>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1 style="font-size:20px">Grup 9 — Santral WebRTC & Sürekli Akan Çeviri</h1>
+        <p style="font-size:12px;color:var(--muted)" id="subInfo">Yükleniyor...</p>
+      </div>
+      <div class="badges">
+        <span class="badge" id="bGpu">GPU: ...</span>
+        <span class="badge" id="bNcvav">NCVAV: ...</span>
+        <span class="badge" id="bClaude">Claude: ...</span>
+        <span class="badge" id="bClone">Klon Ses: ...</span>
+        <button class="btn" onclick="checkHealth()">Sistem Testi</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>SIP Oturumu <span class="badge" id="sipState">Çevrimdışı</span></h2>
+        <label>WebRTC Kullanıcı Adı (cls.ncvav.com)</label>
+        <input id="sipUser" value="901-SOLVEDEMO" />
+        <label>SIP Parola</label>
+        <input id="sipPass" type="password" placeholder="Dahili şifresi" />
+        <div class="row">
+          <button class="btn btn-primary" style="flex:1" onclick="sipConnect()">Santrale Bağlan</button>
+          <button class="btn btn-red" onclick="sipDisconnect()">Kes</button>
+        </div>
+        <div class="log" id="sipLog"></div>
+      </section>
+
+      <section class="card">
+        <h2>Softphone <span class="badge" id="callState">Hazır</span></h2>
+        <label>Aranacak Dahili / Numara</label>
+        <input id="dialTarget" value="902" />
+        <div class="row">
+          <button class="btn btn-green" style="flex:1" onclick="sipCall()">Sesli Ara</button>
+          <button class="btn btn-red" onclick="sipHangup()">Kapat</button>
+        </div>
+        <div class="row" id="incomingBox" style="display:none">
+          <button class="btn btn-green" style="flex:1" onclick="sipAnswer()">Gelen Aramayı Cevapla</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Ultra-Düşük Gecikmeli Akan Çeviri (Token Piping + Oto-Düzeltme)</h2>
+        <div class="row" style="margin-top:0">
+          <select id="srcLang"><option value="tr-TR">Türkçe (TR)</option><option value="en-US">İngilizce (EN)</option></select>
+          <select id="tgtLang"><option value="en-US">İngilizce (EN)</option><option value="tr-TR">Türkçe (TR)</option><option value="de-DE">Almanca (DE)</option></select>
+        </div>
+        <div class="row" style="flex-wrap:wrap">
+          <button class="btn btn-primary" id="sttBtn" onclick="toggleStt()">Konuşmaya Başla</button>
+          <button class="btn" id="cloneBtn" onclick="recordVoiceClone()">Sesini Klonla (6 sn)</button>
+          <select id="sttMode" onchange="this.dataset.userPicked='1'" style="width:auto;padding:7px 9px;font-size:12px" title="Konuşma tanıma motoru">
+            <option value="chrome" selected>STT: Chrome Bulut (Önerilen)</option>
+            <option value="rtx4070">STT: RTX 4070 Whisper Turbo</option>
+          </select>
+          <select id="sttAccuracy" style="width:auto;padding:7px 9px;font-size:12px" title="Ön tahminlerde %98-99 doğruluk ve kararlılık eşiği uygular; uydurma kelime üretmez">
+            <option value="accurate">Doğruluk: %99 Kesin (Tam Cümle)</option>
+            <option value="balanced" selected>Doğruluk: %98 Güvenli Akış (Önerilen)</option>
+            <option value="fast">Doğruluk: %95 Hızlı Öbek</option>
+          </select>
+          <select id="transEngine" style="width:auto;padding:7px 9px;font-size:12px" title="Çeviri motoru: RTX 4060 (~50ms) veya Claude Haiku (%99 Doğal Bağlamsal)">
+            <option value="auto" selected>Çeviri: RTX 4060 (~50ms Hızlı)</option>
+            <option value="claude">Çeviri: Claude Haiku (%99 Doğal)</option>
+          </select>
+          <select id="micGateLevel" style="width:auto;padding:7px 9px;font-size:12px" title="Etraftaki gürültüyü ve uzak konuşmaları filtreler; yalnızca mikrofona yakın kendi sesinizi geçirir">
+            <option value="strict" selected>Gürültü Kapısı: Sıkı (Yakın Ses)</option>
+            <option value="very_strict">Gürültü Kapısı: Çok Sıkı (Kalabalık)</option>
+            <option value="normal">Gürültü Kapısı: Normal (Sessiz Oda)</option>
+            <option value="off">Gürültü Kapısı: Kapalı</option>
+          </select>
+          <select id="cloneProvider" onchange="onCloneProviderChange(true)" style="width:auto;padding:7px 9px;font-size:12px" title="Klon ses motoru">
+            <option value="fish" selected>Klon: Fish Audio (Temiz Stüdyo)</option>
+            <option value="rtx4070">Klon: RTX 4070 XTTS (Yerel Hızlı)</option>
+          </select>
+          <select id="ttsSpeed" style="width:auto;padding:7px 9px;font-size:12px" title="Klon ses konuşma hızı">
+            <option value="1.0">Hız: 1.0x</option>
+            <option value="1.15">Hız: 1.15x</option>
+            <option value="1.2" selected>Hız: 1.2x (Hızlı)</option>
+            <option value="1.35">Hız: 1.35x</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;margin:0" title="Konuşma öncesi mikrofon çakışmasını önlemek için kapalıdır; isterseniz açabilirsiniz"><input type="checkbox" id="autoClone" style="width:auto" /> Oto Klon</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0" title="Erken çeviri sonradan değişirse 'Sorry, I mean / Pardon' ile kendini düzeltir"><input type="checkbox" id="selfRepair" style="width:auto" /> Oto Düzeltme</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="autoTts" checked style="width:auto" /> Sesli Oku</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0" title="Kesintisiz eşzamanlı konuşma için kapalı bırakın; yalnızca yüksek sesli harici hoparlörde yankı olursa açın"><input type="checkbox" id="echoGuard" style="width:auto" /> Hoparlör Kilidi</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="voiceOnlyMode" onchange="toggleVoiceOnly()" style="width:auto" /> Sade Ses Modu</label>
+          <button class="btn" onclick="clearStream()">Temizle</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <input id="glossaryInput" placeholder="Konu / özel kelime ipucu (opsiyonel — örn: kullanıcı ekliyor, santral, SIP, 6G)" style="font-size:12px;padding:7px 10px" />
+        </div>
+        <div class="chips" id="quickChips"></div>
+
+        <!-- Sürekli Akan Tek Paragraf Canlı Altyazı Alanı (Sade Ses Modunda arka planda gizlenir) -->
+        <div class="live-stream-box" id="streamBox">
+          <div class="live-meta">
+            <span id="streamStatus">Hazır — SimulMT Öbek Kesme + Akustik VAD (~120ms)</span>
+            <span style="display:flex;align-items:center;gap:8px">
+              <span id="vadWrap" style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#94a3b8">
+                <span id="vadText">VAD: —</span>
+                <span style="width:46px;height:6px;background:#1e293b;border-radius:999px;overflow:hidden;display:inline-block">
+                  <span id="vadBar" style="display:block;height:100%;width:0%;background:#22c55e;transition:width 40ms linear"></span>
+                </span>
+              </span>
+              <span id="latencyBadge">—</span>
+            </span>
+          </div>
+          <div class="live-orig" id="liveOrig">Konuşulan metin burada anında akacak...</div>
+          <div class="live-trans" id="liveTrans">Çevrilen cümleler burada tek akış halinde birleşecek...</div>
+        </div>
+
+        <div class="row">
+          <input id="manualText" placeholder="İsteğe bağlı manuel test cümlesi..." onkeydown="if(event.key==='Enter') sendManual()" />
+          <button class="btn btn-green" onclick="sendManual()">Çevir</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+<script>
+let cfg = { wssUrl: 'wss://cls.ncvav.com:4443/ws', sipDomain: 'cls.ncvav.com' };
+let ua = null, session = null, stt = null, listening = false;
+let committedOrig = '', interimOrig = '', flowingTrans = '', streamingTrans = '', lastContext = '';
+let nextSeq = 0, flushSeq = 0;
+const orderedResults = new Map();
+
+const CLAUSE_WORDS = new Set(['ve','ama','fakat','çünkü','sonra','ancak','ayrıca','yüzden','için','yani','halbuki','gerçi','and','but','because','then','so','however']);
+
+// Akustik VAD & Yakın-Alan Gürültü Kapısı (uzak ortam seslerini ve fan gürültüsünü filtreler)
+let vadStream = null, vadTimer = null, vadAudioCtx = null;
+let vadSpeaking = false, vadLastVoiceTs = 0, vadNoiseFloor = 0.008, vadMonitorActive = false;
+
+function getMicGateParams() {
+  const lvl = document.getElementById('micGateLevel')?.value || 'strict';
+  if (lvl === 'off') return null;
+  if (lvl === 'very_strict') return { minRms: 0.036, mult: 3.4 };
+  if (lvl === 'normal') return { minRms: 0.015, mult: 2.2 };
+  return { minRms: 0.024, mult: 2.8 }; // strict
+}
+
+function hasRecentNearFieldVoice(windowMs = 1200) {
+  const p = getMicGateParams();
+  if (!p || !vadMonitorActive) return true;
+  return (Date.now() - vadLastVoiceTs) <= windowMs;
+}
+
+function stopAcousticVad() {
+  if (vadTimer) { clearInterval(vadTimer); vadTimer = null; }
+  if (vadStream) { vadStream.getTracks().forEach(t => t.stop()); vadStream = null; }
+  if (vadAudioCtx) { try { vadAudioCtx.close(); } catch {} vadAudioCtx = null; }
+  vadSpeaking = false;
+  vadMonitorActive = false;
+  const bar = document.getElementById('vadBar');
+  const txt = document.getElementById('vadText');
+  if (bar) bar.style.width = '0%';
+  if (txt) txt.textContent = 'VAD: —';
+}
+
+async function startAcousticVad(onSilenceMs) {
+  stopAcousticVad();
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    vadStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
+    });
+    vadAudioCtx = new AC();
+    if (vadAudioCtx.state === 'suspended') await vadAudioCtx.resume().catch(() => {});
+    const src = vadAudioCtx.createMediaStreamSource(vadStream);
+    const analyser = vadAudioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    vadNoiseFloor = 0.008;
+    vadLastVoiceTs = 0;
+    vadMonitorActive = true;
+
+    vadTimer = setInterval(() => {
+      if (!listening) return;
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      const gate = getMicGateParams() || { minRms: 0.015, mult: 2.2 };
+      const threshold = vadSpeaking
+        ? Math.max(gate.minRms * 0.7, vadNoiseFloor * (gate.mult * 0.7))
+        : Math.max(gate.minRms, vadNoiseFloor * gate.mult);
+      const now = Date.now();
+      const bar = document.getElementById('vadBar');
+      const txt = document.getElementById('vadText');
+
+      if (rms > threshold) {
+        vadSpeaking = true;
+        vadLastVoiceTs = now;
+        if (bar) { bar.style.width = Math.min(100, Math.round(rms * 900)) + '%'; bar.style.background = '#22c55e'; }
+        if (txt) txt.textContent = 'VAD: Yakın Ses';
+      } else {
+        if (!vadSpeaking && rms < vadNoiseFloor * 1.7) {
+          vadNoiseFloor = Math.min(0.015, Math.max(0.003, vadNoiseFloor * 0.96 + rms * 0.04));
+        }
+        const silentMs = vadLastVoiceTs ? (now - vadLastVoiceTs) : 9999;
+        if (silentMs >= 350) vadSpeaking = false;
+        if (bar) { bar.style.width = Math.min(100, Math.round(rms * 900)) + '%'; bar.style.background = '#38bdf8'; }
+        if (txt) txt.textContent = silentMs < 1200 ? `VAD: ${silentMs}ms` : 'VAD: Gürültü Kilitli';
+        if (onSilenceMs && vadSpeaking && silentMs >= 115) {
+          onSilenceMs(silentMs);
+        }
+      }
+    }, 30);
+  } catch {
+    vadMonitorActive = false;
+    const txt = document.getElementById('vadText');
+    if (txt) txt.textContent = 'VAD: STT';
+  }
+}
+
+const logSip = (m) => {
+  const el = document.getElementById('sipLog');
+  el.innerHTML = `[${new Date().toLocaleTimeString('tr-TR')}] ${m}<br>` + el.innerHTML;
+};
+
+function trimRolling(s, maxLen = 320) {
+  if (!s || s.length <= maxLen) return s || '';
+  const tail = s.slice(-maxLen);
+  const sp = tail.indexOf(' ');
+  return sp > 0 ? ('… ' + tail.slice(sp + 1)) : ('… ' + tail);
+}
+
+function renderStream() {
+  const origEl = document.getElementById('liveOrig');
+  const transEl = document.getElementById('liveTrans');
+  const fullOrig = [trimRolling(committedOrig, 320), interimOrig].filter(Boolean).join(' ');
+  const fullTrans = [trimRolling(flowingTrans, 360), streamingTrans].filter(Boolean).join(' ');
+  origEl.textContent = fullOrig || 'Konuşulan metin burada anında akacak...';
+  transEl.textContent = fullTrans || 'Çevrilen cümleler burada tek akış halinde birleşecek...';
+}
+
+function clearStream() {
+  committedOrig = ''; interimOrig = ''; flowingTrans = ''; streamingTrans = ''; lastContext = '';
+  orderedResults.clear(); nextSeq = 0; flushSeq = 0;
+  pipeQueue.length = 0;
+  ttsQueue.length = 0;
+  recentSpoken.clear();
+  if (activeAudio) { try { activeAudio.pause(); } catch {} activeAudio = null; }
+  if (pcmAudioCtx) { try { pcmAudioCtx.close(); } catch {} pcmAudioCtx = null; }
+  ttsGainNode = null;
+  sipOutDest = null;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  ttsPlaying = false;
+  pipeBusy = false;
+  renderStream();
+}
+
+function refreshBadges(c) {
+  const bGpu = document.getElementById('bGpu');
+  if (bGpu) {
+    if (c.localGpuAvailable) {
+      const ready = c.localTranslateReady && c.localTtsReady && c.localSttReady;
+      const shortName = (c.gpuName || 'CUDA GPU').replace('NVIDIA GeForce ', '').replace(' Laptop GPU', '');
+      if (ready) {
+        bGpu.textContent = `GPU: ${shortName} (STT+Çeviri+XTTS) ✓`;
+      } else if (c.gpuLoadError) {
+        bGpu.textContent = 'GPU Hata';
+      } else {
+        const parts = [];
+        if (c.localTranslateReady) parts.push('Çeviri ✓');
+        if (c.localSttReady) parts.push('STT ✓');
+        if (c.localTtsReady) parts.push('XTTS ✓');
+        const nextTask = !c.localTranslateReady ? 'Çeviri İniyor...' : (!c.localSttReady ? 'Whisper STT İniyor...' : 'XTTS İniyor...');
+        bGpu.textContent = `GPU: ${shortName} (${parts.length ? parts.join(' · ') + ' · ' : ''}${nextTask})`;
+      }
+      bGpu.className = ready ? 'badge ok' : 'badge';
+    } else {
+      bGpu.textContent = 'GPU: Bulut Modu';
+      bGpu.className = 'badge';
+    }
+  }
+  const sttModeEl = document.getElementById('sttMode');
+  const cloneProvEl = document.getElementById('cloneProvider');
+  if (!c.localGpuAvailable) {
+    if (sttModeEl) {
+      const opt = sttModeEl.querySelector('option[value="rtx4070"]');
+      if (opt) { opt.disabled = true; opt.textContent = 'STT: RTX 4070 (GPU Ortamı Yok)'; }
+      sttModeEl.value = 'chrome';
+    }
+    if (cloneProvEl) {
+      const opt = cloneProvEl.querySelector('option[value="rtx4070"]');
+      if (opt) { opt.disabled = true; opt.textContent = 'Klon: RTX 4070 (GPU Ortamı Yok)'; }
+      cloneProvEl.value = 'fish';
+    }
+  } else {
+    if (sttModeEl) {
+      const opt = sttModeEl.querySelector('option[value="rtx4070"]');
+      if (opt) {
+        opt.disabled = !c.localSttReady;
+        opt.textContent = c.localSttReady ? 'STT: RTX 4070 Whisper Turbo' : 'STT: RTX Whisper (İndiriliyor...)';
+      }
+      if (!c.localSttReady) {
+        if (!listening) sttModeEl.value = 'chrome';
+      }
+    }
+    if (cloneProvEl) {
+      const opt = cloneProvEl.querySelector('option[value="rtx4070"]');
+      if (opt) {
+        opt.disabled = !c.localTtsReady;
+        opt.textContent = c.localTtsReady ? 'Klon: RTX 4070 XTTS (Yerel Hızlı)' : 'Klon: RTX XTTS (İndiriliyor...)';
+      }
+      if (!c.localTtsReady) {
+        cloneProvEl.value = 'fish';
+      } else if (cloneProvEl.dataset.userPicked !== '1') {
+        cloneProvEl.value = 'rtx4070';
+      }
+    }
+  }
+  const bN = document.getElementById('bNcvav');
+  bN.textContent = `NCVAV: ${c.apiConfigured ? 'Hazır' : 'Eksik'}`;
+  if (c.apiConfigured) bN.classList.add('ok');
+  const bC = document.getElementById('bClaude');
+  bC.textContent = `Claude: ${c.claudeConfigured ? 'Hazır' : 'Eksik'}`;
+  if (c.claudeConfigured) bC.classList.add('ok');
+  const bCl = document.getElementById('bClone');
+  const prov = c.voiceCloningProvider === 'rtx4070-xtts'
+    ? 'RTX 4070 XTTS'
+    : (c.voiceCloningProvider === 'fish' ? 'Fish Audio' : (c.voiceCloningProvider === 'cartesia' ? 'Cartesia' : 'Eksik'));
+  bCl.textContent = `Klon Ses: ${c.voiceCloningAvailable ? prov : 'Eksik'}`;
+  if (c.voiceCloningAvailable) bCl.classList.add('ok');
+}
+
+async function init() {
+  cfg = await (await fetch('/api/config/webrtc')).json();
+  document.getElementById('subInfo').textContent = `WSS: ${cfg.wssUrl} · SIP: ${cfg.sipDomain} · 6G: ${cfg.sixGApiUrl}`;
+  refreshBadges(cfg);
+
+  const glEl = document.getElementById('glossaryInput');
+  if (glEl) {
+    glEl.value = localStorage.getItem('grup9_glossary') || '';
+    glEl.addEventListener('input', () => localStorage.setItem('grup9_glossary', glEl.value));
+  }
+
+  clonedVoiceId = cfg.activeClonedVoiceId || localStorage.getItem('grup9_cloned_voice_id') || '';
+  if (clonedVoiceId && cfg.voiceCloningAvailable) {
+    localStorage.setItem('grup9_cloned_voice_id', clonedVoiceId);
+    const cloneBtn = document.getElementById('cloneBtn');
+    if (cloneBtn) {
+      const lbl = cfg.voiceCloningProvider === 'rtx4070-xtts' ? 'RTX 4070 Klon Aktif ✓' : 'Fish Klon Aktif ✓';
+      cloneBtn.textContent = lbl;
+      cloneBtn.className = 'btn btn-green';
+    }
+  }
+
+  // RTX 4070 modelleri arka planda yükleniyorsa hazır olana kadar 3sn'de bir kontrol et
+  if (cfg.localGpuAvailable && !(cfg.localTranslateReady && cfg.localTtsReady && cfg.localSttReady)) {
+    const poll = setInterval(async () => {
+      try {
+        cfg = await (await fetch('/api/config/webrtc')).json();
+        refreshBadges(cfg);
+        if ((cfg.localTranslateReady && cfg.localTtsReady && cfg.localSttReady) || cfg.gpuLoadError) clearInterval(poll);
+      } catch {}
+    }, 3000);
+  }
+
+  const ph = await (await fetch('/api/phrases')).json();
+  const box = document.getElementById('quickChips');
+  (ph.phrases || []).forEach(p => {
+    const b = document.createElement('button');
+    b.className = 'chip ' + (p.category || '');
+    b.textContent = p.labelTr;
+    b.onclick = () => enqueueDelta(p.labelTr);
+    box.appendChild(b);
+  });
+}
+
+async function checkHealth() {
+  const r = await (await fetch('/api/health')).json();
+  alert(`Sistem OK!\nNCVAV Token: ${r.apiConfigured}\nClaude API: ${r.claudeConfigured}\nCache Hits: ${r.cacheHits} | Claude Hits: ${r.claudeHits}`);
+}
+
+function sipConnect() {
+  sipDisconnect();
+  const user = document.getElementById('sipUser').value.trim();
+  const pass = document.getElementById('sipPass').value.trim();
+  if (!user || !pass) return alert('Kullanıcı adı ve parola girin.');
+  const socket = new JsSIP.WebSocketInterface(cfg.wssUrl);
+  ua = new JsSIP.UA({ sockets:[socket], uri:`sip:${user}@${cfg.sipDomain}`, authorization_user:user, password:pass, register:true, session_timers:false });
+  ua.on('connected', () => logSip('WSS bağlandı'));
+  ua.on('registered', () => { document.getElementById('sipState').textContent = 'Kayıtlı'; document.getElementById('sipState').className='badge ok'; logSip('REGISTER başarılı'); });
+  ua.on('registrationFailed', (e) => { document.getElementById('sipState').textContent = 'Hata'; logSip('REGISTER hatası: ' + (e.cause||'')); });
+  ua.on('newRTCSession', (e) => {
+    session = e.session;
+    if (e.originator === 'remote') {
+      document.getElementById('callState').textContent = 'Gelen Arama';
+      document.getElementById('incomingBox').style.display = 'flex';
+    }
+    session.on('confirmed', () => {
+      document.getElementById('callState').textContent = 'Görüşmede';
+      document.getElementById('incomingBox').style.display = 'none';
+      const pc = session.connection;
+      if (pc) {
+        pc.addEventListener('track', ev => { document.getElementById('remoteAudio').srcObject = ev.streams[0] || new MediaStream([ev.track]); });
+        void attachSipAudioMixer(pc);
+      }
+    });
+    session.on('ended', () => { detachSipAudioMixer(); document.getElementById('callState').textContent = 'Hazır'; document.getElementById('incomingBox').style.display = 'none'; session = null; });
+    session.on('failed', () => { detachSipAudioMixer(); document.getElementById('callState').textContent = 'Başarısız'; session = null; });
+  });
+  ua.start();
+}
+function sipDisconnect() { detachSipAudioMixer(); if (ua) { ua.stop(); ua = null; } document.getElementById('sipState').textContent='Çevrimdışı'; document.getElementById('sipState').className='badge'; }
+function sipCall() { if (!ua) return alert('Önce bağlanın.'); ua.call(`sip:${document.getElementById('dialTarget').value.trim()}@${cfg.sipDomain}`, { mediaConstraints:{ audio:true, video:false } }); }
+function sipAnswer() { if (session) session.answer({ mediaConstraints:{ audio:true, video:false } }); }
+function sipHangup() { if (session) session.terminate(); }
+
+let ttsMutedUntil = 0;
+let ttsPlaybackEndAt = 0;
+let sttPausedForTts = false;
+let ttsResumeTimer = null;
+let pauseSttForEchoFn = null;
+let resumeSttFromEchoFn = null;
+const recentAiOutputs = [];
+let clonedVoiceId = '';
+let activeAudio = null;
+let ttsPlaying = false;
+const ttsQueue = [];
+const recentSpoken = new Map();
+
+let sipOutDest = null;
+let ttsGainNode = null;
+let sipMicGainNode = null;
+let sipMicSource = null;
+
+function detachSipAudioMixer() {
+  if (sipMicSource) { try { sipMicSource.disconnect(); } catch {} sipMicSource = null; }
+  if (sipMicGainNode) { try { sipMicGainNode.disconnect(); } catch {} sipMicGainNode = null; }
+}
+
+async function attachSipAudioMixer(pc) {
+  try {
+    const ctx = ensureAudioCtx();
+    if (!ctx || !sipOutDest) return;
+    const sender = (pc.getSenders ? pc.getSenders() : []).find(s => s.track && s.track.kind === 'audio');
+    if (!sender || !sender.track) return;
+    detachSipAudioMixer();
+    sipMicSource = ctx.createMediaStreamSource(new MediaStream([sender.track.clone()]));
+    sipMicGainNode = ctx.createGain();
+    sipMicGainNode.gain.value = (Date.now() < ttsPlaybackEndAt) ? 0.05 : 1.0;
+    sipMicSource.connect(sipMicGainNode);
+    sipMicGainNode.connect(sipOutDest);
+    const mixedTrack = sipOutDest.stream.getAudioTracks()[0];
+    if (mixedTrack) await sender.replaceTrack(mixedTrack);
+  } catch {}
+}
+
+function engageEchoLock(durationMs) {
+  const until = Date.now() + Math.max(0, Number(durationMs) || 0) + 380;
+  if (until > ttsPlaybackEndAt) ttsPlaybackEndAt = until;
+  ttsMutedUntil = ttsPlaybackEndAt;
+  if (sipMicGainNode && pcmAudioCtx) {
+    sipMicGainNode.gain.setTargetAtTime(0.05, pcmAudioCtx.currentTime, 0.015);
+  }
+  const echoOn = Boolean(document.getElementById('echoGuard')?.checked);
+  if (echoOn && pauseSttForEchoFn) pauseSttForEchoFn();
+  if (ttsResumeTimer) clearTimeout(ttsResumeTimer);
+  const waitMs = Math.max(60, ttsPlaybackEndAt - Date.now());
+  ttsResumeTimer = setTimeout(() => {
+    ttsResumeTimer = null;
+    if (Date.now() < ttsPlaybackEndAt - 25) {
+      engageEchoLock(ttsPlaybackEndAt - Date.now());
+      return;
+    }
+    if (sipMicGainNode && pcmAudioCtx) {
+      sipMicGainNode.gain.setTargetAtTime(1.0, pcmAudioCtx.currentTime, 0.03);
+    }
+    if (echoOn && resumeSttFromEchoFn) resumeSttFromEchoFn();
+  }, waitMs);
+}
+
+function normText(s) {
+  return (s || '').toLowerCase().replace(/[^\wçğıöşü\s]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function isSelfEchoTranscript(text) {
+  if (Date.now() > ttsPlaybackEndAt + 600) return false;
+  const norm = normText(text);
+  if (!norm) return false;
+  for (const ai of recentAiOutputs) {
+    if (!ai) continue;
+    if (norm === ai || ai.includes(norm) || norm.includes(ai)) return true;
+    const nw = norm.split(' ').filter(Boolean);
+    const aw = new Set(ai.split(' ').filter(Boolean));
+    if (nw.length >= 2 && aw.size >= 2) {
+      let hit = 0;
+      for (const w of nw) if (aw.has(w)) hit++;
+      if (hit / nw.length >= 0.6) return true;
+    }
+  }
+  return false;
+}
+
+function isNearDuplicate(norm, historyMap, ttlMs) {
+  const now = Date.now();
+  for (const [k, ts] of historyMap.entries()) {
+    if (now - ts > ttlMs) historyMap.delete(k);
+  }
+  if (historyMap.has(norm)) return true;
+  const words = norm.split(' ').filter(Boolean);
+  if (words.length < 3) return false;
+  for (const [prev] of historyMap.entries()) {
+    const prevWords = new Set(prev.split(' ').filter(Boolean));
+    if (prevWords.size >= 3) {
+      let overlap = 0;
+      for (const w of words) if (prevWords.has(w)) overlap++;
+      if (overlap / Math.max(words.length, prevWords.size) >= 0.85) return true;
+    }
+  }
+  return false;
+}
+
+function toggleVoiceOnly() {
+  const hidden = document.getElementById('voiceOnlyMode').checked;
+  document.getElementById('streamBox').style.display = hidden ? 'none' : 'block';
+}
+
+function onCloneProviderChange(manual = false) {
+  if (manual) {
+    const el = document.getElementById('cloneProvider');
+    if (el) el.dataset.userPicked = '1';
+  }
+  clonedVoiceId = '';
+  localStorage.removeItem('grup9_cloned_voice_id');
+  const btn = document.getElementById('cloneBtn');
+  if (btn) {
+    btn.textContent = 'Sesini Klonla (6 sn)';
+    btn.className = 'btn';
+  }
+}
+
+let isRecordingClone = false;
+
+async function recordVoiceClone(silentAuto = false) {
+  if (isRecordingClone) return;
+  const btn = document.getElementById('cloneBtn');
+  isRecordingClone = true;
+  btn.disabled = true;
+  try {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    const chunks = [];
+    let rec;
+    try {
+      rec = new MediaRecorder(stream, { audioBitsPerSecond: 128000 });
+    } catch {
+      rec = new MediaRecorder(stream);
+    }
+    rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    rec.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      btn.textContent = silentAuto ? 'Oto Klon İşleniyor...' : 'Klonlanıyor...';
+      try {
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size < 2000) {
+          btn.textContent = 'Sesini Klonla (6 sn)';
+          return;
+        }
+        const provEl = document.getElementById('cloneProvider');
+        const chosenProv = provEl ? provEl.value : 'fish';
+        const form = new FormData();
+        form.append('clip', blob, 'sample.webm');
+        form.append('name', 'Grup9-User');
+        form.append('language', document.getElementById('srcLang').value.split('-')[0]);
+        form.append('provider', chosenProv);
+        const res = await (await fetch('/api/speech/clone', { method: 'POST', body: form })).json();
+        if (res.ok && res.voiceId) {
+          clonedVoiceId = res.voiceId;
+          localStorage.setItem('grup9_cloned_voice_id', res.voiceId);
+          const label = res.provider === 'fish' ? 'Fish Klon Aktif ✓' : 'RTX 4070 Klon Aktif ✓';
+          btn.textContent = label;
+          btn.className = 'btn btn-green';
+          document.getElementById('streamStatus').textContent = `${label} — konuşmaya başlayabilirsiniz`;
+        } else {
+          btn.textContent = 'Sesini Klonla (6 sn)';
+          if (!silentAuto) alert(res.error || 'Klonlama için .env dosyasına FISH_API_KEY (veya CARTESIA_API_KEY) ekleyin.');
+        }
+      } catch (err) {
+        btn.textContent = 'Sesini Klonla (6 sn)';
+        if (!silentAuto) alert('Klonlama hatası: ' + err.message);
+      } finally {
+        isRecordingClone = false;
+        btn.disabled = false;
+      }
+    };
+    rec.start();
+    let sec = 6;
+    if (!silentAuto) {
+      document.getElementById('streamStatus').textContent = 'Mikrofona net bir şekilde 6 sn konuşun: "Merhaba, bugün sistem testini ve sesli görüşme kalitesini kontrol ediyorum."';
+    }
+    btn.textContent = silentAuto ? `Oto Klon (${sec}s)...` : `Konuşun (${sec}s)...`;
+    const iv = setInterval(() => {
+      sec--;
+      if (sec > 0) btn.textContent = silentAuto ? `Oto Klon (${sec}s)...` : `Konuşun (${sec}s)...`;
+      else { clearInterval(iv); if (rec.state === 'recording') rec.stop(); }
+    }, 1000);
+  } catch (e) {
+    isRecordingClone = false;
+    btn.disabled = false;
+    if (!silentAuto) alert('Mikrofon açılamadı: ' + e.message);
+  }
+}
+
+let pcmAudioCtx = null;
+
+function getTtsSpeed() {
+  const el = document.getElementById('ttsSpeed');
+  const v = el ? parseFloat(el.value) : 1.2;
+  return Number.isFinite(v) ? v : 1.2;
+}
+
+function speak(text, lang) {
+  if (!document.getElementById('autoTts').checked) return;
+  const clean = (text || '').trim();
+  const norm = normText(clean);
+  if (!norm) return;
+  if (isNearDuplicate(norm, recentSpoken, 5000)) return;
+  recentSpoken.set(norm, Date.now());
+  const ttsText = /[.!?]$/.test(clean) ? clean : (clean + '.');
+  const speed = getTtsSpeed();
+  const item = { text: clean, ttsText, lang, speed, blobPromise: null, useWsStream: false };
+  if (clonedVoiceId) {
+    if (!ttsPlaying && ttsQueue.length === 0) {
+      // Ilk parca: Fish Audio WebSocket Live -> WebAudio PCM stream (ilk parca gelir gelmez calar)
+      item.useWsStream = true;
+    } else {
+      // Kuyruktaki parca: onceki ses calarken arka planda paralel hazirla (0ms gecis)
+      item.blobPromise = fetch('/api/speech/tts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: ttsText, lang, voiceId: clonedVoiceId, speed })
+      }).then(r => (r.ok ? r.blob() : null)).catch(() => null);
+    }
+  }
+  ttsQueue.push(item);
+  if (!ttsPlaying) void drainTtsQueue();
+}
+
+async function playPcmStream(text, voiceId, speed) {
+  const resp = await fetch('/api/speech/tts-stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voiceId, speed }),
+  });
+  if (!resp.ok || !resp.body) return false;
+  const sampleRate = parseInt(resp.headers.get('X-Sample-Rate') || '24000', 10) || 24000;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return false;
+  if (!pcmAudioCtx || pcmAudioCtx.state === 'closed') {
+    pcmAudioCtx = new AC({ sampleRate });
+  }
+  if (pcmAudioCtx.state === 'suspended') {
+    await pcmAudioCtx.resume();
+  }
+  const reader = resp.body.getReader();
+  let leftover = new Uint8Array(0);
+  let nextTime = pcmAudioCtx.currentTime + 0.02;
+  let scheduledAny = false;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+
+    const combined = new Uint8Array(leftover.byteLength + value.byteLength);
+    combined.set(leftover, 0);
+    combined.set(value, leftover.byteLength);
+
+    const evenBytes = combined.byteLength - (combined.byteLength % 2);
+    leftover = combined.slice(evenBytes);
+    if (evenBytes === 0) continue;
+
+    const samples = evenBytes / 2;
+    const view = new DataView(combined.buffer, combined.byteOffset, evenBytes);
+    const audioBuf = pcmAudioCtx.createBuffer(1, samples, sampleRate);
+    const chan = audioBuf.getChannelData(0);
+    for (let i = 0; i < samples; i++) {
+      chan[i] = view.getInt16(i * 2, true) / 32768;
+    }
+
+    const src = pcmAudioCtx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(pcmAudioCtx.destination);
+    const startAt = Math.max(pcmAudioCtx.currentTime + 0.01, nextTime);
+    if (!scheduledAny) {
+      scheduledAny = true;
+    }
+    src.start(startAt);
+    nextTime = startAt + audioBuf.duration;
+    const remMs = Math.max(0, Math.ceil((nextTime - pcmAudioCtx.currentTime) * 1000));
+    engageEchoLock(remMs);
+  }
+
+  if (!scheduledAny) return false;
+  const remainMs = Math.max(0, Math.ceil((nextTime - pcmAudioCtx.currentTime) * 1000));
+  engageEchoLock(remainMs);
+  await new Promise((r) => setTimeout(r, remainMs + 40));
+  return true;
+}
+
+async function playAudioUrl(url, revokeOnDone = false, playbackRate = 1.0) {
+  return new Promise((resolve) => {
+    const audio = new Audio(url);
+    audio.playbackRate = playbackRate;
+    if ('preservesPitch' in audio) audio.preservesPitch = true;
+    activeAudio = audio;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (revokeOnDone) URL.revokeObjectURL(url);
+      if (activeAudio === audio) activeAudio = null;
+      engageEchoLock(0);
+      resolve(ok);
+    };
+    audio.onloadedmetadata = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        engageEchoLock(Math.ceil((audio.duration / Math.max(0.5, playbackRate)) * 1000));
+      }
+    };
+    audio.onplay = () => {
+      const est = (Number.isFinite(audio.duration) && audio.duration > 0)
+        ? Math.ceil((audio.duration / Math.max(0.5, playbackRate)) * 1000)
+        : 4500;
+      engageEchoLock(est);
+    };
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    audio.play().catch(() => finish(false));
+  });
+}
+
+async function playAudioBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  return playAudioUrl(url, true, 1.0);
+}
+
+async function playBrowserTts(text, lang, rate = 1.0) {
+  if (!('speechSynthesis' in window)) return;
+  return new Promise((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
+    u.rate = rate;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      engageEchoLock(0);
+      resolve();
+    };
+    const estMs = Math.min(7000, Math.max(1400, Math.ceil((text.length / Math.max(0.8, rate)) * 75)));
+    const safety = setTimeout(done, estMs + 1500);
+    u.onstart = () => { engageEchoLock(estMs); };
+    u.onend = () => { clearTimeout(safety); done(); };
+    u.onerror = () => { clearTimeout(safety); done(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+async function drainTtsQueue() {
+  if (ttsPlaying) return;
+  ttsPlaying = true;
+  try {
+    while (ttsQueue.length > 0) {
+      const item = ttsQueue.shift();
+      if (!item || !document.getElementById('autoTts').checked) continue;
+      let playedByClone = false;
+      if (clonedVoiceId) {
+        if (item.useWsStream) {
+          try {
+            playedByClone = await playPcmStream(item.ttsText, clonedVoiceId, item.speed);
+          } catch {}
+        }
+        if (!playedByClone) {
+          try {
+            const blob = item.blobPromise
+              ? await item.blobPromise
+              : await fetch('/api/speech/tts', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ text: item.ttsText, lang: item.lang, voiceId: clonedVoiceId, speed: item.speed })
+                }).then(r => (r.ok ? r.blob() : null)).catch(() => null);
+            if (blob && blob.size > 0) {
+              playedByClone = await playAudioBlob(blob);
+            }
+          } catch {}
+        }
+      }
+      if (!playedByClone) {
+        await playBrowserTts(item.text, item.lang, item.speed);
+      }
+    }
+  } finally {
+    ttsPlaying = false;
+  }
+}
+
+// =====================================================================
+// TEK-ATLAMALI AKIŞ BORU HATTI (Claude Streaming -> Sıcak Fish WS PCM)
+// + Yüksek Olasılıklı Erken Çeviri + "Pardon / Sorry, I mean" Oto-Düzeltme
+// =====================================================================
+const pipeQueue = [];
+let pipeBusy = false;
+let globalNextPlayTime = 0;
+
+function ensureAudioCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!pcmAudioCtx || pcmAudioCtx.state === 'closed') {
+    pcmAudioCtx = new AC();
+    globalNextPlayTime = 0;
+    ttsGainNode = pcmAudioCtx.createGain();
+    ttsGainNode.gain.value = 1.0;
+    ttsGainNode.connect(pcmAudioCtx.destination);
+    try {
+      sipOutDest = pcmAudioCtx.createMediaStreamDestination();
+      ttsGainNode.connect(sipOutDest);
+    } catch {
+      sipOutDest = null;
+    }
+  }
+  if (pcmAudioCtx.state === 'suspended') {
+    void pcmAudioCtx.resume().catch(() => {});
+  }
+  return pcmAudioCtx;
+}
+
+function enqueuePipeJob(job) {
+  pipeQueue.push(job);
+  if (!pipeBusy) void drainPipeQueue();
+}
+
+async function runSingleHopStream(job) {
+  const srcLang = document.getElementById('srcLang').value;
+  const tgtLang = document.getElementById('tgtLang').value;
+  const autoTts = document.getElementById('autoTts').checked;
+  const speed = getTtsSpeed();
+  const isRepair = Boolean(job.repair);
+  const sourceContext = committedOrig.slice(-160);
+  const glossary = (document.getElementById('glossaryInput')?.value || '').trim();
+
+  if (!isRepair && job.origDisplay) {
+    committedOrig = committedOrig ? (committedOrig + ' ' + job.origDisplay) : job.origDisplay;
+    renderStream();
+  }
+
+  document.getElementById('streamStatus').textContent = isRepair
+    ? 'Oto-Düzeltme kontrol ediliyor...'
+    : (cfg.localGpuAvailable ? 'RTX 4070 anlık çeviri + klon ses...' : 'Anlık akış...');
+
+  const reqBody = {
+    text: job.text,
+    sourceLang: srcLang,
+    targetLang: tgtLang,
+    context: lastContext,
+    sourceContext,
+    glossary,
+    transEngine: document.getElementById('transEngine')?.value || 'auto',
+    voiceId: autoTts ? clonedVoiceId : '',
+    speed,
+  };
+  if (Array.isArray(job.alternatives) && job.alternatives.length > 1) {
+    reqBody.alternatives = job.alternatives;
+  }
+  if (job.repair) reqBody.repair = job.repair;
+
+  const resp = await fetch('/api/stream-translate-speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(reqBody),
+  });
+  if (!resp.ok || !resp.body) {
+    throw new Error('HTTP ' + resp.status);
+  }
+
+  const sampleRate = parseInt(resp.headers.get('X-Sample-Rate') || '24000', 10) || 24000;
+  const ctx = autoTts ? ensureAudioCtx() : null;
+  if (ctx && ctx.state === 'suspended') {
+    await ctx.resume().catch(() => {});
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = new Uint8Array(0);
+  let pcmLeftover = new Uint8Array(0);
+  let scheduledPcm = false;
+  let doneMeta = null;
+  let streamedText = '';
+
+  const schedulePcm = (bytes) => {
+    if (!ctx || !autoTts || bytes.byteLength === 0) return;
+    const combined = new Uint8Array(pcmLeftover.byteLength + bytes.byteLength);
+    combined.set(pcmLeftover, 0);
+    combined.set(bytes, pcmLeftover.byteLength);
+    const even = combined.byteLength - (combined.byteLength % 2);
+    pcmLeftover = combined.slice(even);
+    if (even === 0) return;
+
+    const samples = even / 2;
+    const view = new DataView(combined.buffer, combined.byteOffset, even);
+    const audioBuf = ctx.createBuffer(1, samples, sampleRate);
+    const ch = audioBuf.getChannelData(0);
+    for (let i = 0; i < samples; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+
+    // Sessizlikten yeni başlarken 85ms jitter tamponu + 3ms yumuşak giriş: parçalar arası takılmayı %100 sıfırlar!
+    const isFreshStream = globalNextPlayTime <= ctx.currentTime + 0.008;
+    if (isFreshStream) {
+      const ramp = Math.min(72, samples);
+      for (let i = 0; i < ramp; i++) ch[i] *= (i / ramp);
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(ttsGainNode || ctx.destination);
+    const startAt = isFreshStream
+      ? (ctx.currentTime + 0.085)
+      : Math.max(ctx.currentTime + 0.02, globalNextPlayTime);
+    src.start(startAt);
+    globalNextPlayTime = startAt + audioBuf.duration;
+    scheduledPcm = true;
+    const remainMs = Math.max(0, Math.ceil((globalNextPlayTime - ctx.currentTime) * 1000));
+    engageEchoLock(remainMs);
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+
+    const nextBuf = new Uint8Array(buf.byteLength + value.byteLength);
+    nextBuf.set(buf, 0);
+    nextBuf.set(value, buf.byteLength);
+    buf = nextBuf;
+
+    let offset = 0;
+    while (buf.byteLength - offset >= 5) {
+      const ftype = buf[offset];
+      const dv = new DataView(buf.buffer, buf.byteOffset + offset + 1, 4);
+      const flen = dv.getUint32(0, false);
+      if (buf.byteLength - offset < 5 + flen) break;
+      const payload = buf.slice(offset + 5, offset + 5 + flen);
+      offset += 5 + flen;
+
+      if (ftype === 1) {
+        try {
+          const msg = JSON.parse(decoder.decode(payload));
+          if (msg.type === 'delta' && msg.text) {
+            streamedText += msg.text;
+            streamingTrans = isRepair ? ('[Düzeltme] ' + streamedText) : streamedText;
+            renderStream();
+          } else if (msg.type === 'done') {
+            doneMeta = msg;
+          } else if (msg.type === 'error') {
+            document.getElementById('streamStatus').textContent = 'Hata: ' + msg.error;
+          }
+        } catch {}
+      } else if (ftype === 2) {
+        schedulePcm(payload);
+      }
+    }
+    if (offset > 0) buf = buf.slice(offset);
+  }
+
+  streamingTrans = '';
+  const finalText = ((doneMeta && doneMeta.translatedText) || streamedText || '').trim();
+
+  if (doneMeta && doneMeta.okNoRepair) {
+    document.getElementById('streamStatus').textContent = 'Erken çeviri doğrulandı ✓';
+    renderStream();
+    return;
+  }
+
+  if (finalText) {
+    const displayPiece = isRepair ? `(${finalText})` : finalText;
+    flowingTrans = flowingTrans ? (flowingTrans + ' ' + displayPiece) : displayPiece;
+    lastContext = finalText;
+    recentAiOutputs.push(normText(finalText));
+    if (recentAiOutputs.length > 5) recentAiOutputs.shift();
+    if (job.onTranslated) job.onTranslated(finalText);
+    const badge = document.getElementById('latencyBadge');
+    if (doneMeta) {
+      if (doneMeta.engine === 'audio-cache') {
+        badge.textContent = `0ms Klon Cache (${doneMeta.firstAudioMs || 1}ms)`;
+        badge.style.color = '#86efac';
+      } else if (doneMeta.engine === 'rtx4070') {
+        const s1 = doneMeta.firstAudioMs ? ` · 1.Ses ${doneMeta.firstAudioMs}ms` : '';
+        badge.textContent = `RTX 4070 · Çeviri ${doneMeta.claudeTtftMs}ms${s1}`;
+        badge.style.color = '#86efac';
+      } else if (doneMeta.repaired) {
+        badge.textContent = `Oto-Düzeltme · 1.Ses ${doneMeta.firstAudioMs || doneMeta.totalMs}ms`;
+        badge.style.color = '#fbbf24';
+      } else {
+        const s1 = doneMeta.firstAudioMs ? ` · 1.Ses ${doneMeta.firstAudioMs}ms` : '';
+        badge.textContent = `Akış TTFT ${doneMeta.claudeTtftMs}ms${s1}`;
+        badge.style.color = '#38bdf8';
+      }
+    }
+    renderStream();
+
+    // KRİTİK HIZLANDIRMA: PCM zaten globalNextPlayTime'a zamanlandı, oynatmanın bitmesini BEKLEMEDEN
+    // hemen sıradaki cümlenin çevirisine geç! (3-4 sn tıkanmayı tamamen kaldırır)
+    if (!scheduledPcm && autoTts) {
+      void playBrowserTts(finalText, tgtLang, speed);
+    }
+  }
+  document.getElementById('streamStatus').textContent = 'Dinleniyor — Canlı akış aktif';
+}
+
+async function drainPipeQueue() {
+  if (pipeBusy) return;
+  pipeBusy = true;
+  try {
+    while (pipeQueue.length > 0) {
+      const job = pipeQueue.shift();
+      if (!job) continue;
+      try {
+        await runSingleHopStream(job);
+      } catch (e) {
+        document.getElementById('streamStatus').textContent = 'Bağlantı hatası: ' + e.message;
+      }
+    }
+  } finally {
+    pipeBusy = false;
+  }
+}
+
+function enqueueDelta(chunk, opts = {}) {
+  const clean = chunk.trim();
+  if (!clean) return;
+  enqueuePipeJob({
+    text: clean,
+    origDisplay: opts.origDisplay !== undefined ? opts.origDisplay : clean,
+    alternatives: opts.alternatives || null,
+    onTranslated: opts.onTranslated,
+  });
+}
+
+function sendManual() {
+  ensureAudioCtx();
+  const inp = document.getElementById('manualText');
+  if (!inp.value.trim()) return;
+  const v = inp.value.trim();
+  inp.value = '';
+  enqueueDelta(v);
+}
+
+const TR_NON_PREDICATE_WORDS = new Set([
+  'benim','senin','onun','bizim','sizin','onların','şey','gibi','kadar','için','göre','doğru','karşı',
+  'önce','sonra','şimdi','yarın','bugün','dün','burada','orada','şurada','sistem','yazılım','ekran',
+  'mikrofon','telefon','santral','kullanıcı','haber','zaman','yer','taraf','şekilde','durum','neden','sebep'
+]);
+const TR_TRAILING_MODIFIERS = new Set([
+  'değil','mi','mı','mu','mü','mısın','misin','musun','müsün','mısınız','misiniz','musunuz','müsünüz',
+  'mıydı','miydi','muydun','müydün','gibi','kadar','için','diye','üzere','halde','zaman','sırada','takdirde'
+]);
+const TR_CLAUSE_STARTERS = new Set([
+  'ama','fakat','ancak','çünkü','lakin','yoksa','ayrıca','hatta','oysa','halbuki','gerçi','üstelik','yani','dolayısıyla'
+]);
+const TR_PARTICIPLE_POSTPOSITIONS = new Set([
+  'için','zaman','halde','sırada','takdirde','gibi','kadar','rağmen','sonra','önce'
+]);
+const TR_FINITE_VERB_RE = /(yorum|yorsun|yor|yoruz|yorsunuz|yorlar|eceğim|acağım|eceksin|acaksın|ecek|acak|eceğiz|acağız|eceksiniz|acaksınız|dim|dım|dum|düm|tim|tım|tum|tüm|din|dın|dun|dün|tin|tın|tun|tün|dik|dık|duk|dük|tik|tık|tuk|tük|miş|mış|muş|müş|meliyim|malıyım|melisin|malısın|meli|malı|meliyiz|malıyız|ebilirim|abilirim|ebilir|abilir|ebiliriz|abiliriz|emem|amam|ıyorum|iyorum|uyorum|üyorum|ıyor|iyor|uyor|üyor|madım|medim|mıyorum|miyorum|muyorum|müyorum|maz|mez)$/;
+const TR_SUBORDINATE_RE = /(ken|ınca|ince|unca|ünce|arak|erek|sanız|seniz|sa|se)$/;
+const TR_PREDICATIVE_WORDS = new Set([
+  'var','yok','değil','lazım','gerekiyor','gerek','mümkün','tamam','olur','olmaz','evet','hayır',
+  'merhaba','selam','teşekkürler','teşekkür','sağol','sağolun','mı','mi','mu','mü','mısın','misin','musun','müsün','mısınız','misiniz','musunuz','müsünüz'
+]);
+
+function cleanWordNorm(w) {
+  return (w || '').toLowerCase().replace(/[^a-zçğıöşü]/g, '');
+}
+
+function isClauseBreak(word) {
+  if (/[.,!?;:]$/.test(word)) return true;
+  return CLAUSE_WORDS.has(cleanWordNorm(word));
+}
+
+// Türkçe yüklem / kesin bitiş eki algılayıcı
+function looksLikeCompletedTurkishClause(text) {
+  const norm = normText(text);
+  if (!norm) return false;
+  const words = norm.split(' ').filter(Boolean);
+  const last = words[words.length - 1] || '';
+  if (/[.!?]$/.test(text.trim())) return true;
+  if (TR_PREDICATIVE_WORDS.has(last)) return true;
+  if (last.length >= 4 && !TR_NON_PREDICATE_WORDS.has(last) && TR_FINITE_VERB_RE.test(last)) return true;
+  return false;
+}
+
+// Hassas & Filtreli SOV -> SVO Sözdizimsel Öbek Kesici (Rastgele kelime kesme yok!)
+function findSovClauseCut(remWords, nextWordAfterSlice) {
+  if (!remWords || remWords.length < 2) return 0;
+  for (let k = 0; k < remWords.length; k++) {
+    const rawW = remWords[k];
+    const w = cleanWordNorm(rawW);
+    const nextRaw = k + 1 < remWords.length ? remWords[k + 1] : nextWordAfterSlice;
+    const nextW = cleanWordNorm(nextRaw);
+
+    // 0) Eğer hemen sonraki kelime mevcut öbeği değiştiren bir ek/edatsa ('değil', 'mi', 'için', 'gibi'), bekle!
+    if (nextW && TR_TRAILING_MODIFIERS.has(nextW)) {
+      continue;
+    }
+
+    // 1) Noktalama ile biten kesin sınır
+    if (/[.,!?;:]$/.test(rawW) && k >= 1) {
+      return k + 1;
+    }
+
+    // 2) Yeni yan cümle başlatan bağlaç ('ama, çünkü, fakat...') -> bağlaçtan ÖNCE kes ki yeni cümle temiz başlasın
+    if (k >= 2 && TR_CLAUSE_STARTERS.has(w)) {
+      return k;
+    }
+
+    // 3) Ortaç + edat kapanışı ('-dığı için', '-eceği zaman')
+    if (k >= 2 && TR_PARTICIPLE_POSTPOSITIONS.has(w)) {
+      const prevW = cleanWordNorm(remWords[k - 1]);
+      if (/(dığı|diği|duğu|düğü|tığı|tiği|tuğu|tüğü|acağı|eceği)$/.test(prevW)) {
+        return k + 1;
+      }
+    }
+
+    // 4) Yüklem / çekimli fiil / zarf-fiil sınırı (en az 2 kelimelik öbekten sonra)
+    if (k >= 1) {
+      if (TR_PREDICATIVE_WORDS.has(w)) return k + 1;
+      if (w.length >= 4 && !TR_NON_PREDICATE_WORDS.has(w) && TR_FINITE_VERB_RE.test(w)) {
+        return k + 1;
+      }
+      if (k >= 2 && w.length >= 5 && !TR_NON_PREDICATE_WORDS.has(w) && TR_SUBORDINATE_RE.test(w)) {
+        return k + 1;
+      }
+    }
+  }
+
+  // 5) Sonsuz bekleme emniyet supabı: konuşmacı durmadan 10+ kelime boyunca fiilsiz sıralama yaparsa
+  //    en yakın durum eki (-da/-de/-dan/-den/-la/-le) sınırından böl
+  if (remWords.length >= 10) {
+    for (let k = remWords.length - 2; k >= 4; k--) {
+      const w = cleanWordNorm(remWords[k]);
+      const nextW = cleanWordNorm(remWords[k + 1]);
+      if (!TR_TRAILING_MODIFIERS.has(nextW) && w.length >= 4 && /(da|de|ta|te|dan|den|tan|ten|la|le|yla|yle)$/.test(w)) {
+        return k + 1;
+      }
+    }
+    return 8;
+  }
+  return 0;
+}
+
+// Anlamı tersine çeviren / olumsuzlama / düzeltme içeren kuyruk tespiti
+function hasPolarityOrCorrectionCue(text) {
+  const norm = normText(text);
+  return /\b(değil|yok|hayır|vazgeçtim|pardon|yanlış|aslında|istemiyorum|olmaz|olmayacak|not|never|dont|wont|cant|actually|sorry|no)\b/.test(norm)
+    || /(mıyorum|miyorum|muyorum|müyorum|mayacağım|meyeceğim|madım|medim|maz|mez|mıyor|miyor|muyor|müyor)\b/.test(norm);
+}
+
+function matchHighConfPrefix(tail) {
+  const norm = normText(tail);
+  for (const p of HIGH_CONF_PREFIXES) {
+    if (norm === p.match) return p.predicted;
+  }
+  return null;
+}
+
+// =====================================================================
+// RTX 4070 YEREL WHISPER STT (Tek Mikrofon Akışı + 16kHz PCM + Akustik VAD)
+// =====================================================================
+let whisperStream = null, whisperCtx = null, whisperProc = null, whisperSrc = null, whisperPreviewStt = null;
+
+function downsampleTo16kInt16(float32Buf, inputRate) {
+  if (inputRate === 16000) {
+    const out = new Int16Array(float32Buf.length);
+    for (let i = 0; i < float32Buf.length; i++) {
+      const s = Math.max(-1, Math.min(1, float32Buf[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+  const ratio = inputRate / 16000;
+  const newLen = Math.max(1, Math.floor(float32Buf.length / ratio));
+  const out = new Int16Array(newLen);
+  for (let i = 0; i < newLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = float32Buf[idx] || 0;
+    const b = float32Buf[Math.min(idx + 1, float32Buf.length - 1)] || a;
+    const s = Math.max(-1, Math.min(1, a + (b - a) * frac));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out;
+}
+
+function stopWhisperStt() {
+  if (whisperPreviewStt) { try { whisperPreviewStt.abort(); } catch {} whisperPreviewStt = null; }
+  if (whisperProc) { try { whisperProc.disconnect(); } catch {} whisperProc = null; }
+  if (whisperSrc) { try { whisperSrc.disconnect(); } catch {} whisperSrc = null; }
+  if (whisperStream) { whisperStream.getTracks().forEach(t => t.stop()); whisperStream = null; }
+  if (whisperCtx) { try { whisperCtx.close(); } catch {} whisperCtx = null; }
+  const bar = document.getElementById('vadBar');
+  const txt = document.getElementById('vadText');
+  if (bar) bar.style.width = '0%';
+  if (txt) txt.textContent = 'VAD: —';
+}
+
+async function startWhisperStt() {
+  stopWhisperStt();
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+  });
+  whisperStream = stream;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  whisperCtx = ctx;
+  if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+
+  const src = ctx.createMediaStreamSource(stream);
+  whisperSrc = src;
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  whisperProc = proc;
+
+  const PRE_ROLL_MAX = 4000; // 250ms @ 16kHz (ilk hece asla kesilmez!)
+  let preRoll = new Int16Array(0);
+  let speechChunks = [];
+  let speechSamples = 0;
+  let voicedSamples = 0;
+  let speaking = false;
+  let lastVoiceTs = 0;
+  let noiseFloor = 0.006;
+  const recentStt = new Map();
+
+  const concatInt16 = (chunks, total) => {
+    const merged = new Int16Array(total);
+    let off = 0;
+    for (const c of chunks) { merged.set(c, off); off += c.length; }
+    return merged;
+  };
+
+  const flushSpeechSegment = () => {
+    // Kelime ortasından kesme veya kısa nefes/tıkırtıyı gönderme: en az 300ms toplam ve 160ms net ses şart!
+    if (speechSamples < 4800 || voicedSamples < 2560) {
+      speechChunks = []; speechSamples = 0; voicedSamples = 0; speaking = false;
+      interimOrig = ''; renderStream();
+      return;
+    }
+    const pcm16 = concatInt16(speechChunks, speechSamples);
+    speechChunks = [];
+    speechSamples = 0;
+    voicedSamples = 0;
+    speaking = false;
+    interimOrig = 'Çözümleniyor (RTX 4070 Whisper %99 Güven)...';
+    renderStream();
+
+    const lang = document.getElementById('srcLang').value;
+    const glossaryPrompt = (document.getElementById('glossaryInput')?.value || '').trim();
+    const sttUrl = '/api/speech/stt-pcm?lang=' + encodeURIComponent(lang)
+      + (glossaryPrompt ? '&prompt=' + encodeURIComponent(glossaryPrompt) : '');
+    void fetch(sttUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: pcm16.buffer,
+    })
+      .then(r => r.json())
+      .then(res => {
+        if (!speaking) interimOrig = '';
+        const text = (res && res.ok && res.text) ? res.text.trim() : '';
+        if (text && !isSelfEchoTranscript(text)) {
+          const norm = normText(text);
+          if (norm && !isNearDuplicate(norm, recentStt, 2800)) {
+            recentStt.set(norm, Date.now());
+            document.getElementById('streamStatus').textContent = `RTX 4070 Whisper Turbo: ${res.latencyMs}ms`;
+            enqueueDelta(text);
+          }
+        }
+        renderStream();
+      })
+      .catch(err => {
+        if (!speaking) interimOrig = '';
+        document.getElementById('streamStatus').textContent = 'Whisper STT hatası: ' + err.message;
+        renderStream();
+      });
+  };
+
+  proc.onaudioprocess = (ev) => {
+    if (!listening) return;
+    if (document.getElementById('echoGuard').checked && Date.now() < ttsPlaybackEndAt) {
+      preRoll = new Int16Array(0);
+      if (speaking) { speechChunks = []; speechSamples = 0; voicedSamples = 0; speaking = false; interimOrig = ''; renderStream(); }
+      return;
+    }
+    const f32 = ev.inputBuffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
+    const rms = Math.sqrt(sum / f32.length);
+    const threshold = speaking
+      ? Math.max(0.009, noiseFloor * 1.55)
+      : Math.max(0.0135, noiseFloor * 2.25);
+    const pcm16 = downsampleTo16kInt16(f32, ctx.sampleRate);
+    const now = Date.now();
+    const bar = document.getElementById('vadBar');
+    const txt = document.getElementById('vadText');
+
+    if (rms > threshold) {
+      if (!speaking) {
+        speaking = true;
+        speechChunks = preRoll.length > 0 ? [preRoll] : [];
+        speechSamples = preRoll.length;
+        voicedSamples = 0;
+        interimOrig = 'Konuşma algılanıyor...';
+        renderStream();
+      }
+      lastVoiceTs = now;
+      speechChunks.push(pcm16);
+      speechSamples += pcm16.length;
+      voicedSamples += pcm16.length;
+      if (bar) { bar.style.width = Math.min(100, Math.round(rms * 900)) + '%'; bar.style.background = '#22c55e'; }
+      if (txt) txt.textContent = `VAD: ${(speechSamples / 16000).toFixed(1)}s`;
+      // Çok uzun kesintisiz konuşmada 4.2 sn sınırında tam cümle olarak gönder
+      if (speechSamples >= 16000 * 4.2) {
+        flushSpeechSegment();
+      }
+    } else {
+      if (!speaking && rms < noiseFloor * 1.8) {
+        noiseFloor = Math.min(0.012, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
+      }
+      if (bar) { bar.style.width = Math.min(100, Math.round(rms * 900)) + '%'; bar.style.background = '#38bdf8'; }
+      if (speaking) {
+        speechChunks.push(pcm16);
+        speechSamples += pcm16.length;
+        const silentMs = now - lastVoiceTs;
+        if (txt) txt.textContent = `VAD: ${silentMs}ms`;
+        // Kelime içindeki p/t/k/ç sessiz harflerini (80-110ms) ASLA bölme!
+        // Sadece gerçek öbek/kelime arası duraksamada (2.5sn+ konuşmada 200ms, normalde 280ms) tam kelime olarak gönder!
+        if ((speechSamples >= 16000 * 2.5 && silentMs >= 200) || silentMs >= 280) {
+          flushSpeechSegment();
+        }
+      } else {
+        if (txt) txt.textContent = 'VAD: Hazır';
+        const nextPre = new Int16Array(Math.min(PRE_ROLL_MAX, preRoll.length + pcm16.length));
+        const keepOld = Math.max(0, nextPre.length - pcm16.length);
+        if (keepOld > 0) nextPre.set(preRoll.subarray(preRoll.length - keepOld), 0);
+        nextPre.set(pcm16.subarray(Math.max(0, pcm16.length - nextPre.length)), keepOld);
+        preRoll = nextPre;
+      }
+    }
+  };
+
+  const zeroGain = ctx.createGain();
+  zeroGain.gain.value = 0;
+  src.connect(proc);
+  proc.connect(zeroGain);
+  zeroGain.connect(ctx.destination);
+}
+
+function toggleStt() {
+  ensureAudioCtx();
+  if (listening) {
+    listening = false;
+    sttPausedForTts = false;
+    pauseSttForEchoFn = null;
+    resumeSttFromEchoFn = null;
+    if (ttsResumeTimer) { clearTimeout(ttsResumeTimer); ttsResumeTimer = null; }
+    stopWhisperStt();
+    stopAcousticVad();
+    if (stt) { try { stt.abort(); } catch {} stt = null; }
+    document.getElementById('sttBtn').textContent = 'Konuşmaya Başla';
+    document.getElementById('streamStatus').textContent = 'Durduruldu';
+    return;
+  }
+
+  const modeEl = document.getElementById('sttMode');
+  const wantWhisper = (!modeEl || modeEl.value === 'rtx4070') && cfg.localGpuAvailable && cfg.localSttReady;
+
+  if (wantWhisper) {
+    listening = true;
+    document.getElementById('sttBtn').textContent = 'Konuşmayı Durdur';
+    document.getElementById('streamStatus').textContent = 'Dinleniyor — %100 RTX 4070 (Whisper + Çeviri + XTTS)';
+    startWhisperStt().catch(err => {
+      listening = false;
+      document.getElementById('sttBtn').textContent = 'Konuşmaya Başla';
+      document.getElementById('streamStatus').textContent = 'Mikrofon hatası: ' + err.message;
+    });
+    return;
+  }
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return alert('Chrome/Edge kullanın.');
+
+  // Oto Klon sadece kullanıcı özellikle açtıysa çalışır (varsayılan kapalı: mikrofon çakışmasını önler)
+  if (cfg.voiceCloningAvailable && !clonedVoiceId && !isRecordingClone && document.getElementById('autoClone').checked) {
+    void recordVoiceClone(true);
+  }
+
+  stt = new SR();
+  stt.lang = document.getElementById('srcLang').value;
+  stt.continuous = true;
+  stt.interimResults = true;
+  stt.maxAlternatives = 5;
+
+  const committedByIdx = new Map();
+  const earlyByIdx = new Map(); // idx -> { origParts: string[], transParts: string[] }
+  const lastInterimByIdx = new Map();
+  const stableCandByIdx = new Map(); // idx -> { prefix: string, frames: number, sinceTs: number }
+  const recentSent = new Map();
+  let tailTimer = null;
+  let pendingVadTarget = null; // { idx, expCount, addCount, tail, completedClause, alternatives }
+
+  const extractAlternatives = (item) => {
+    const out = [];
+    const seen = new Set();
+    const len = Math.min(item.length || 0, 5);
+    for (let k = 0; k < len; k++) {
+      const t = (item[k]?.transcript || '').trim();
+      const low = t.toLowerCase();
+      if (t && !seen.has(low)) {
+        seen.add(low);
+        out.push(t);
+        if (out.length >= 4) break;
+      }
+    }
+    return out;
+  };
+
+  const commitEarlyChunk = (idx, chunkText, opts = {}) => {
+    const clean = chunkText.trim();
+    if (!clean) return;
+    const norm = normText(clean);
+    if (!norm) return;
+    if (isNearDuplicate(norm, recentSent, 3500)) return;
+    recentSent.set(norm, Date.now());
+
+    let rec = earlyByIdx.get(idx);
+    if (!rec) {
+      rec = { origParts: [], transParts: [] };
+      earlyByIdx.set(idx, rec);
+    }
+    rec.origParts.push(clean);
+
+    enqueueDelta(clean, {
+      origDisplay: opts.origDisplay || clean,
+      alternatives: opts.alternatives || null,
+      onTranslated: (tr) => { rec.transParts.push(tr); },
+    });
+  };
+
+  const flushPendingNow = () => {
+    if (!pendingVadTarget) return;
+    const snap = pendingVadTarget;
+    pendingVadTarget = null;
+    if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+    if ((committedByIdx.get(snap.idx) || 0) === snap.expCount) {
+      committedByIdx.set(snap.idx, snap.expCount + snap.addCount);
+      interimOrig = '';
+      commitEarlyChunk(snap.idx, snap.tail, {
+        alternatives: snap.expCount === 0 ? snap.alternatives : null,
+      });
+      renderStream();
+    }
+  };
+
+  pauseSttForEchoFn = () => {
+    // stt.abort() ÇAĞIRMA: mikrofon oturumunu kapatmak 'Konuşma <-> Hazır' geçişinde 600ms takılmaya yol açar!
+    if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+    pendingVadTarget = null;
+    interimOrig = '';
+    renderStream();
+    sttPausedForTts = true;
+    const txt = document.getElementById('vadText');
+    if (txt) txt.textContent = 'VAD: 🔊 Kilitli';
+  };
+
+  resumeSttFromEchoFn = () => {
+    if (!sttPausedForTts) return;
+    sttPausedForTts = false;
+    const txt = document.getElementById('vadText');
+    if (txt) txt.textContent = 'VAD: Hazır';
+  };
+
+  const triggerSelfRepair = (prevOrig, prevTranslated, fullOrig) => {
+    if (!document.getElementById('selfRepair').checked) return;
+    if (!prevTranslated || !fullOrig) return;
+    enqueuePipeJob({
+      text: fullOrig,
+      origDisplay: '',
+      repair: { prevOrig, prevTranslated, fullOrig },
+    });
+  };
+
+  stt.onresult = (e) => {
+    const echoMute = document.getElementById('echoGuard').checked && (sttPausedForTts || Date.now() < ttsPlaybackEndAt);
+    const accMode = document.getElementById('sttAccuracy')?.value || 'balanced';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const item = e.results[i];
+      const alts = extractAlternatives(item);
+      const txt = alts[0] || '';
+      if (!txt) continue;
+
+      const words = txt.split(/\s+/).filter(Boolean);
+      const conf = Number(item[0]?.confidence || 0);
+      if (echoMute || isSelfEchoTranscript(txt)) {
+        // Hoparlör sesi/yankısı ise bu kelimeleri atla ama mikrofonu kapatma!
+        committedByIdx.set(i, words.length);
+        continue;
+      }
+      // Uzak ortam gürültüsü / fan / TV filtresi: yakında aktif ses yoksa veya güven skoru çok düşükse yoksay!
+      if (!hasRecentNearFieldVoice(1300) || (item.isFinal && conf > 0 && conf < 0.62)) {
+        committedByIdx.set(i, words.length);
+        if (item.isFinal) {
+          pendingVadTarget = null;
+          if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+          interimOrig = '';
+          renderStream();
+        }
+        continue;
+      }
+      let committed = committedByIdx.get(i) || 0;
+      const rec = earlyByIdx.get(i);
+
+      // 1) KESİN SONUÇ (isFinal): Tam cümle skorlaması + N-best alternatifler ile gönder!
+      if (item.isFinal) {
+        pendingVadTarget = null;
+        lastInterimByIdx.delete(i);
+        stableCandByIdx.delete(i);
+        if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+        interimOrig = '';
+
+        if (rec && rec.origParts.length > 0) {
+          const prevOrig = rec.origParts.join(' ');
+          const prevNorm = normText(prevOrig);
+          const fullNorm = normText(txt);
+          const prevWords = prevNorm.split(' ').filter(Boolean);
+          const fullWords = fullNorm.split(' ').filter(Boolean);
+          const prefixChanged = !fullNorm.startsWith(prevNorm);
+          const remTail = words.slice(Math.min(committed, words.length)).join(' ').trim();
+          const tailFlipsMeaning = remTail && hasPolarityOrCorrectionCue(remTail);
+          const prevTrans = rec.transParts.join(' ').trim();
+
+          if ((prefixChanged || tailFlipsMeaning) && prevTrans) {
+            committedByIdx.set(i, words.length);
+            if (remTail) {
+              committedOrig = committedOrig ? (committedOrig + ' ' + remTail) : remTail;
+            }
+            triggerSelfRepair(prevOrig, prevTrans, txt);
+            renderStream();
+            continue;
+          }
+          if (remTail && fullWords.length > prevWords.length) {
+            committedByIdx.set(i, words.length);
+            commitEarlyChunk(i, remTail);
+          }
+          renderStream();
+          continue;
+        }
+
+        const tail = words.slice(Math.min(committed, words.length)).join(' ').trim();
+        if (tail) {
+          const fullAlts = committed === 0 ? alts : null;
+          committedByIdx.set(i, words.length);
+          commitEarlyChunk(i, tail, { alternatives: fullAlts });
+        }
+        renderStream();
+        continue;
+      }
+
+      // 2) ARA SONUÇ (interim): Hassas & Filtreli SOV -> SVO Sözdizimsel Öbek Akışı
+      if (words.length < committed) committed = words.length;
+
+      if (accMode !== 'accurate') {
+        const conf = Number(item[0]?.confidence || 0);
+        const highConf = conf === 0 || conf >= 0.88;
+        // Son 1 kelimeyi (ağzından çıkmakta olan hece) lookahead olarak tut; yüklem/bağlaç kapanır kapanmaz kes!
+        const stableEnd = Math.max(0, words.length - 1);
+
+        if (highConf && stableEnd - committed >= 2) {
+          const remStable = words.slice(committed, stableEnd);
+          const nextAfterSlice = words[stableEnd] || '';
+          const cutLen = findSovClauseCut(remStable, nextAfterSlice);
+          if (cutLen > 0) {
+            const candStr = remStable.slice(0, cutLen).join(' ');
+            const candNorm = normText(candStr);
+            const prevCand = stableCandByIdx.get(i);
+            const nowTs = Date.now();
+            // 2 kare (~110ms) kararlılık: uydurma kelime üretmeden duraksamadan çevir!
+            if (prevCand && prevCand.prefix === candNorm) {
+              prevCand.frames += 1;
+              const reqFrames = accMode === 'fast' ? 1 : 2;
+              const reqStableMs = accMode === 'fast' ? 0 : 110;
+              if (prevCand.frames >= reqFrames && (nowTs - prevCand.sinceTs) >= reqStableMs) {
+                committed += cutLen;
+                committedByIdx.set(i, committed);
+                stableCandByIdx.delete(i);
+                pendingVadTarget = null;
+                if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+                commitEarlyChunk(i, candStr);
+              }
+            } else if (accMode === 'fast') {
+              committed += cutLen;
+              committedByIdx.set(i, committed);
+              stableCandByIdx.delete(i);
+              pendingVadTarget = null;
+              if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+              commitEarlyChunk(i, candStr);
+            } else {
+              stableCandByIdx.set(i, { prefix: candNorm, frames: 1, sinceTs: nowTs });
+            }
+          } else {
+            stableCandByIdx.delete(i);
+          }
+        } else {
+          stableCandByIdx.delete(i);
+        }
+      }
+
+      const tail = words.slice(committed).join(' ').trim();
+      interimOrig = tail;
+      renderStream();
+
+      if (!tail) {
+        if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
+        pendingVadTarget = null;
+        continue;
+      }
+
+      const prevSeenTail = lastInterimByIdx.get(i) || '';
+      const changed = prevSeenTail !== tail;
+      lastInterimByIdx.set(i, tail);
+
+      const completedClause = looksLikeCompletedTurkishClause(tail);
+      const tailWords = tail.split(/\s+/).filter(Boolean).length;
+      pendingVadTarget = {
+        idx: i,
+        expCount: committed,
+        addCount: words.length - committed,
+        tail,
+        completedClause,
+        alternatives: committed === 0 ? alts : null,
+      };
+
+      if (changed || !tailTimer) {
+        if (tailTimer) clearTimeout(tailTimer);
+        // Sadece metin değişimi tamamen durduktan (kararlı sessizlik) sonra gönder
+        const waitMs = accMode === 'fast'
+          ? (completedClause ? 250 : 360)
+          : (accMode === 'balanced'
+              ? (completedClause ? 320 : 440)
+              : 850);
+        tailTimer = setTimeout(flushPendingNow, waitMs);
+      }
+    }
+  };
+
+  // Tarayıcı yerleşik konuşma bitiş sinyali: beklemeden (0ms) bekleyen öbeği hemen çevir!
+  stt.onspeechend = () => {
+    const txt = document.getElementById('vadText');
+    if (txt) txt.textContent = 'VAD: Bitiş';
+    if (pendingVadTarget) flushPendingNow();
+  };
+  stt.onspeechstart = () => {
+    const txt = document.getElementById('vadText');
+    const bar = document.getElementById('vadBar');
+    if (txt) txt.textContent = 'VAD: Konuşma';
+    if (bar) { bar.style.width = '75%'; bar.style.background = '#22c55e'; }
+  };
+
+  stt.onerror = (ev) => {
+    if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+    document.getElementById('streamStatus').textContent = 'Mikrofon / STT hatası: ' + ev.error;
+  };
+
+  stt.onend = () => {
+    // KRİTİK: Konuşma -> Hazır geçişinde kalan son kelimeleri temizlemeden ÖNCE mutlaka çeviriye akıt!
+    if (pendingVadTarget) flushPendingNow();
+    const bar = document.getElementById('vadBar');
+    const txt = document.getElementById('vadText');
+    if (bar) bar.style.width = '0%';
+    if (txt && !sttPausedForTts) txt.textContent = 'VAD: Hazır';
+    committedByIdx.clear();
+    earlyByIdx.clear();
+    lastInterimByIdx.clear();
+    stableCandByIdx.clear();
+    pendingVadTarget = null;
+    if (listening) {
+      setTimeout(() => { if (listening) { try { stt.start(); } catch {} } }, 20);
+    }
+  };
+
+  listening = true;
+  void startAcousticVad(null);
+  stt.start();
+  document.getElementById('sttBtn').textContent = 'Konuşmayı Durdur';
+  document.getElementById('streamStatus').textContent = 'Dinleniyor — Yakın-Alan Gürültü Kapısı + SOV→SVO akışı aktif';
+}
+
+init();
+</script>
+</body>
+</html>

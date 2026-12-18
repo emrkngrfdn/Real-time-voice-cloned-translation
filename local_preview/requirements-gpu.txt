@@ -1,0 +1,10 @@
+# Local CUDA GPU Stack (tested with Python 3.11 + NVIDIA RTX 4070 8 GB VRAM)
+# Install PyTorch with CUDA 12.1/12.4 first from https://pytorch.org/get-started/locally/
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+numpy>=1.26.0,<2.0.0
+transformers>=4.44.0
+sentencepiece>=0.2.0
+huggingface-hub>=0.24.0
+faster-whisper>=1.1.0
+coqui-tts>=0.24.0
+truststore>=0.9.0

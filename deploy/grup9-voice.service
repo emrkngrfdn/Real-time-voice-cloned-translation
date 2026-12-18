@@ -1,0 +1,15 @@
+[Unit]
+Description=Grup 9 - Santral WebRTC & Canli Ceviri FastAPI Servisi
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/grup9/santral-webrtc
+EnvironmentFile=/var/www/grup9/santral-webrtc/.env
+ExecStart=/var/www/grup9/santral-webrtc/.venv/bin/uvicorn fastapi_module.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
