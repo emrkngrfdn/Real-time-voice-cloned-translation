@@ -1,4 +1,4 @@
-# Real-Time Voice-Cloned Translation
+# Real-Time Voice-Cloned - Translation
 
 Ultra-low-latency **real-time speech-to-speech translation with instant voice cloning** — supporting both a **100% local NVIDIA CUDA GPU pipeline** (zero API cost, privacy-first) and optional cloud fallbacks (**Claude**, **Fish Audio**, **Cartesia Sonic**), plus a full **WebRTC/SIP browser softphone** and **6G semantic communication** integration module.
 
